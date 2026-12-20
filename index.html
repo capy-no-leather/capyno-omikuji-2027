@@ -377,6 +377,7 @@ const CONFIG = {
   minHoldMs: 500,        // これより短い長押しは抽選しない
   readyMs: 1000,         // 経過後に「指を離しておみくじを引く」へ（ゲージ満タン）
   shopUrl: 'https://capyno.official.ec/',  // 「初売りへ行く」ボタンの行き先
+  logUrl: 'https://script.google.com/macros/s/AKfycbxbwBU8c2t7YKh-MlxkIe-tQfnfQ5hlmAk9iPQ8nSlmcjmcqtrcWgWroQdkyoFliI4y/exec',           // 記録の送り先（Apps Script ウェブアプリのURL。空の間は送らない）
   publicUrl: 'https://capy-no-leather.github.io/capyno-omikuji-2027/',         // 公開URL（決まったら入れる。空の間はシェア文にURLを付けない）
   prototype: false       // 試作：何度でも引ける。正式版は false（1回引いたら結果ページを表示）
 };
@@ -625,6 +626,22 @@ function drawLottery() {
   return {campaignId: CONFIG.campaignId, drawId, number: n.no, fortune: n.fortune, messageId: n.messageId, colorId: randomInt(LUCKY_COLORS.length), itemId: randomInt(LUCKY_ITEMS.length), drawnAt: new Date(now()).toISOString(), shown: false};
 }
 
+/* ===== 記録（Googleスプレッドシートへ。個人情報は送らない） ===== */
+function sendLog(data) {
+  if (!CONFIG.logUrl) return;
+  // 試作版・公開URL以外・?test 付きで開いたときは「テスト」として記録（本番の集計に入れない）
+  const test = CONFIG.prototype || !/\.github\.io$/.test(location.hostname) || /[?&]test\b/.test(location.search);
+  const body = JSON.stringify(Object.assign({}, data, {test}));
+  try { if (navigator.sendBeacon && navigator.sendBeacon(CONFIG.logUrl, new Blob([body], {type: 'text/plain'}))) return; } catch (e) {}
+  try { fetch(CONFIG.logUrl, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain'}, body, keepalive: true}).catch(() => {}); } catch (e) {}
+}
+function logOpen() {
+  const SEEN_KEY = CONFIG.campaignId + ':seen';
+  const first = !store.get(SEEN_KEY);
+  store.set(SEEN_KEY, true);
+  sendLog({kind: 'open', first});
+}
+
 /* ===== 長押し ===== */
 const hold = {active: false, id: null, start: 0, raf: 0, ready: false, locked: false};
 const holdBtn = $('holdBtn'), rig = $('rig');
@@ -701,6 +718,7 @@ async function proceed(r) {
   if (!r.shown) {
     await openPaper(r);
     r.shown = true; store.set(KEY, r);
+    sendLog({kind: 'result', number: r.number, fortune: FORTUNES[r.fortune].name, drawId: r.drawId});  // 結果を初めて表示したときだけ1回
   }
   renderResult(r);
 }
@@ -933,6 +951,7 @@ if (CONFIG.prototype) {
 
 renderTop();
 devInfo();
+logOpen();
 })();
 </script>
 </body>
